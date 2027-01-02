@@ -21,6 +21,7 @@ func (a *app) lanSyncEnabled() bool {
 }
 
 func (a *app) syncLANSync() {
+	a.clearIncompleteLANPairing()
 	if !a.lanSyncEnabled() {
 		a.closeLANSync()
 		return
@@ -44,6 +45,24 @@ func (a *app) syncLANSync() {
 	a.lanPeers = mgr.Peers()
 	a.loadSyncedPlaylists()
 	log.Printf("lansync: started as %q (%s) on port %d", mgr.DeviceName(), mgr.DeviceID(), mgr.Port())
+}
+
+func (a *app) clearIncompleteLANPairing() bool {
+	if a.settings.PairedPeerID == "" {
+		return false
+	}
+	if a.settings.PairToken != "" && lansync.HasValidSyncKey(a.settings.SyncKey) {
+		return false
+	}
+
+	a.settings.PairedPeerID = ""
+	a.settings.PairedPeerName = ""
+	a.settings.PairToken = ""
+	a.settings.SyncKey = ""
+	a.lanStatus = "Your saved Echo Connect pairing needs to be set up again. Pair this device again to resume syncing."
+	a.appendSyncLog(a.lanStatus)
+	a.saveSettings()
+	return true
 }
 
 func (a *app) closeLANSync() {

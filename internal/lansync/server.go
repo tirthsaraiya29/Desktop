@@ -296,6 +296,12 @@ func syncKeyBytes(syncKey string) ([32]byte, error) {
 	return key, nil
 }
 
+// HasValidSyncKey reports whether a saved LAN pairing has a complete 32-byte AES key.
+func HasValidSyncKey(syncKey string) bool {
+	_, err := syncKeyBytes(syncKey)
+	return err == nil
+}
+
 func encryptSyncBundle(syncKey string, bundle SyncBundle) (encryptedEnvelope, error) {
 	key, err := syncKeyBytes(syncKey)
 	if err != nil {
@@ -795,10 +801,10 @@ func (m *Manager) SendPairVerify(ctx context.Context, peer Peer, req PairVerifyR
 }
 
 func (m *Manager) SendUnpair(ctx context.Context, peer Peer, deviceID string) error {
-	return m.SendUnpairWithToken(ctx, peer, deviceID, m.tokenForPeer(peer, "/v1/pair/unpair"))
-}
-
-func (m *Manager) SendUnpairWithToken(ctx context.Context, peer Peer, deviceID, token string) error {
+	token := m.tokenForPeer(peer, "/v1/pair/unpair")
+	if token == "" {
+		return fmt.Errorf("refusing to send unpair credentials to an unpaired peer")
+	}
 	return m.postJSONWithFallbackToken(ctx, peer, "/v1/pair/unpair", map[string]string{"deviceId": deviceID}, nil, token, maxJSONBytes)
 }
 

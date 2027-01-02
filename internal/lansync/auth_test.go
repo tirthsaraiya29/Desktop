@@ -290,11 +290,11 @@ func TestEndToEndEncryptedSyncAndAuthenticatedRPCs(t *testing.T) {
 		t.Fatalf("client did not decrypt reply bundle: %+v", reply)
 	}
 
-	// Simulate unpair: clear local pairing, still send old token for /v1/pair/unpair.
-	cliMgr.SetPairing("", "", "")
-	if err := cliMgr.SendUnpairWithToken(ctx, peer, "cli", token); err != nil {
-		t.Fatalf("SendUnpairWithToken failed: %v", err)
+	// Send unpair while the manager still owns the peer-scoped pairing; then clear it.
+	if err := cliMgr.SendUnpair(ctx, peer, "cli"); err != nil {
+		t.Fatalf("SendUnpair failed: %v", err)
 	}
+	cliMgr.SetPairing("", "", "")
 	if stub.unpairedID != "cli" {
 		t.Fatalf("expected unpairedID cli, got %q", stub.unpairedID)
 	}
@@ -307,6 +307,17 @@ func TestEndToEndEncryptedSyncAndAuthenticatedRPCs(t *testing.T) {
 	}
 	if _, err := badCli.SendSync(ctx, peer, SyncBundle{SenderID: "bad"}); err == nil {
 		t.Fatal("expected SendSync error with wrong token")
+	}
+}
+
+func TestHasValidSyncKey(t *testing.T) {
+	if !HasValidSyncKey(strings.Repeat("a", 64)) {
+		t.Fatal("expected a 32-byte hex key to validate")
+	}
+	for _, invalid := range []string{"", "not-hex", strings.Repeat("a", 62), strings.Repeat("g", 64)} {
+		if HasValidSyncKey(invalid) {
+			t.Fatalf("expected invalid sync key %q to be rejected", invalid)
+		}
 	}
 }
 
