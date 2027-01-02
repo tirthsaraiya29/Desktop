@@ -77,6 +77,43 @@ func TestHandleDesktopPairVerifyLocksOutAfterMaxAttempts(t *testing.T) {
 	}
 }
 
+func TestClearIncompleteLANPairing(t *testing.T) {
+	a := newTestApp(t)
+	a.settings.PairedPeerID = "android-1"
+	a.settings.PairedPeerName = "Phone"
+	a.settings.PairToken = "legacy-token"
+	a.settings.SyncKey = ""
+
+	if !a.clearIncompleteLANPairing() {
+		t.Fatal("expected a saved pair without a sync key to be cleared")
+	}
+	if a.settings.PairedPeerID != "" || a.settings.PairToken != "" || a.settings.SyncKey != "" {
+		t.Fatalf("legacy pairing remained in settings: %+v", a.settings)
+	}
+	if !strings.Contains(a.lanStatus, "pairing needs to be set up again") {
+		t.Fatalf("expected re-pair status, got %q", a.lanStatus)
+	}
+
+	a.settings.PairedPeerID = "android-1"
+	a.settings.PairToken = "pair-token"
+	a.settings.SyncKey = strings.Repeat("a", 64)
+	if a.clearIncompleteLANPairing() {
+		t.Fatal("did not expect a complete pairing to be cleared")
+	}
+}
+
+func TestCanSendUnpairTokenOnlyToTheSavedPeer(t *testing.T) {
+	if !canSendUnpairTokenToPeer("android-1", "android-1", "pair-token") {
+		t.Fatal("expected active paired peer to receive unpair")
+	}
+	if canSendUnpairTokenToPeer("android-1", "android-2", "pair-token") {
+		t.Fatal("unpair token must not be sent to another discovered peer")
+	}
+	if canSendUnpairTokenToPeer("android-1", "android-1", "") {
+		t.Fatal("unpair token must not be sent when empty")
+	}
+}
+
 func TestLANSyncDefaultsOff(t *testing.T) {
 	a := newTestApp(t)
 	a.settings.LANSync = nil
@@ -182,9 +219,6 @@ func TestUnpairPeerSendsOldPairTokenAndClearsLocalState(t *testing.T) {
 	if a.settings.PairToken != "" || a.settings.SyncKey != "" || a.settings.PairedPeerID != "" {
 		t.Fatalf("expected local pairing cleared, got %+v", a.settings)
 	}
-	if a.lan.PairToken() != "" || a.lan.SyncKey() != "" {
-		t.Fatalf("expected manager pairing cleared")
-	}
 
 	select {
 	case hdr := <-gotHeader:
@@ -193,5 +227,16 @@ func TestUnpairPeerSendsOldPairTokenAndClearsLocalState(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for /v1/pair/unpair request")
+	}
+
+	deadline := time.After(2 * time.Second)
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for a.lan.PairToken() != "" || a.lan.SyncKey() != "" {
+		select {
+		case <-ticker.C:
+		case <-deadline:
+			t.Fatal("manager retained pairing after unpair request completed")
+		}
 	}
 }

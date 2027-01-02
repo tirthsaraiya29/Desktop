@@ -339,24 +339,35 @@ func (a *app) submitPairCode() {
 	})
 }
 
+func canSendUnpairTokenToPeer(pairedPeerID, targetPeerID, pairToken string) bool {
+	return pairedPeerID != "" && pairedPeerID == targetPeerID && pairToken != ""
+}
+
 func (a *app) unpairPeer(peer lansync.Peer) {
-	oldToken := a.settings.PairToken
+	pairedPeerID := a.settings.PairedPeerID
+	pairToken := a.settings.PairToken
+	mgr := a.lan
+	shouldNotifyPeer := mgr != nil && canSendUnpairTokenToPeer(pairedPeerID, peer.ID, pairToken)
+
 	a.settings.PairedPeerID = ""
 	a.settings.PairedPeerName = ""
 	a.settings.PairToken = ""
 	a.settings.SyncKey = ""
-	if a.lan != nil {
-		a.lan.SetPairing("", "", "")
-	}
 	a.saveSettings()
 	a.appendSyncLog("Unpaired from " + peer.Name)
-	if a.lan != nil {
-		mgr := a.lan
-		a.run(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = mgr.SendUnpairWithToken(ctx, peer, mgr.DeviceID(), oldToken)
-		})
+
+	if mgr != nil {
+		if shouldNotifyPeer {
+			// Keep the manager's peer-scoped token only until the paired peer receives unpair.
+			a.run(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				_ = mgr.SendUnpair(ctx, peer, mgr.DeviceID())
+				mgr.SetPairing("", "", "")
+			})
+		} else {
+			mgr.SetPairing("", "", "")
+		}
 	}
 	a.refresh()
 }

@@ -296,6 +296,12 @@ func syncKeyBytes(syncKey string) ([32]byte, error) {
 	return key, nil
 }
 
+// HasValidSyncKey reports whether a saved LAN pairing has a complete 32-byte AES key.
+func HasValidSyncKey(syncKey string) bool {
+	_, err := syncKeyBytes(syncKey)
+	return err == nil
+}
+
 func encryptSyncBundle(syncKey string, bundle SyncBundle) (encryptedEnvelope, error) {
 	key, err := syncKeyBytes(syncKey)
 	if err != nil {
@@ -734,9 +740,9 @@ func (m *Manager) FetchState(ctx context.Context, peer Peer) (PeerState, error) 
 	pCtx, cancel := context.WithTimeout(ctx, 900*time.Millisecond)
 	out, err := m.fetchStateURL(pCtx, peer.BaseURL()+"/v1/state", token)
 	cancel()
-	if err != nil && peer.Host != "127.0.0.1" && peer.Port > 0 {
+	if err != nil && token == "" && peer.Host != "127.0.0.1" && peer.Port > 0 {
 		fbCtx, fbCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		fb, fbErr := m.fetchStateURL(fbCtx, fmt.Sprintf("http://127.0.0.1:%d/v1/state", peer.Port), token)
+		fb, fbErr := m.fetchStateURL(fbCtx, fmt.Sprintf("http://127.0.0.1:%d/v1/state", peer.Port), "")
 		fbCancel()
 		if fbErr == nil {
 			return fb, nil
@@ -795,10 +801,10 @@ func (m *Manager) SendPairVerify(ctx context.Context, peer Peer, req PairVerifyR
 }
 
 func (m *Manager) SendUnpair(ctx context.Context, peer Peer, deviceID string) error {
-	return m.SendUnpairWithToken(ctx, peer, deviceID, m.tokenForPeer(peer, "/v1/pair/unpair"))
-}
-
-func (m *Manager) SendUnpairWithToken(ctx context.Context, peer Peer, deviceID, token string) error {
+	token := m.tokenForPeer(peer, "/v1/pair/unpair")
+	if token == "" {
+		return fmt.Errorf("refusing to send unpair credentials to an unpaired peer")
+	}
 	return m.postJSONWithFallbackToken(ctx, peer, "/v1/pair/unpair", map[string]string{"deviceId": deviceID}, nil, token, maxJSONBytes)
 }
 
@@ -824,9 +830,9 @@ func (m *Manager) postJSONWithFallbackToken(ctx context.Context, peer Peer, path
 	pCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	err := m.postJSON(pCtx, peer.BaseURL()+path, body, out, token, maxRespBytes)
 	cancel()
-	if err != nil && peer.Host != "127.0.0.1" && peer.Port > 0 {
+	if err != nil && token == "" && path != "/v1/sync" && peer.Host != "127.0.0.1" && peer.Port > 0 {
 		fbCtx, fbCancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
-		fbErr := m.postJSON(fbCtx, fmt.Sprintf("http://127.0.0.1:%d%s", peer.Port, path), body, out, token, maxRespBytes)
+		fbErr := m.postJSON(fbCtx, fmt.Sprintf("http://127.0.0.1:%d%s", peer.Port, path), body, out, "", maxRespBytes)
 		fbCancel()
 		if fbErr == nil {
 			return nil
